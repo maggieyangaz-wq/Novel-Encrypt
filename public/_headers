@@ -12,6 +12,9 @@
 /sw.js
   Cache-Control: no-cache
 
+/decrypt
+  Cache-Control: no-cache
+
 /manifest.webmanifest
   Cache-Control: no-cache
 

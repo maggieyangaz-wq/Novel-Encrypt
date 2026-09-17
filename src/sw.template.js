@@ -5,8 +5,19 @@ const ASSETS = __ASSETS__;
 const urls = new Set(ASSETS.map((path) => new URL(path, self.registration.scope).href));
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) =>
-    cache.addAll([...urls].map((url) => new Request(url, { cache: 'reload' })))));
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await Promise.all([...urls].map(async (url) => {
+      const response = await fetch(new Request(url, { cache: 'reload' }));
+      if (!response.ok) throw new Error('Unable to cache app resource: ' + url);
+      // Cloudflare redirects index.html to / and decrypt.html to /decrypt.
+      // Navigation requests cannot consume a redirected response from respondWith.
+      // Copy the body and headers to make each cached entry an ordinary response.
+      await cache.put(url, new Response(response.body, {
+        status: response.status, statusText: response.statusText, headers: response.headers,
+      }));
+    }));
+  })());
 });
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
