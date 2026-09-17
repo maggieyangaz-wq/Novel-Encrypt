@@ -1,0 +1,22 @@
+{
+  "id": "./",
+  "name": "小说加密",
+  "short_name": "小说加密",
+  "description": "批量加密与解密小说，文件和密码只在本机处理。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fbf8f7",
+  "theme_color": "#9a4e62",
+  "categories": ["utilities", "books", "productivity"],
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "加密小说", "url": "./", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "解密小说", "url": "./?mode=decrypt", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
