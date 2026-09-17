@@ -1,199 +1,21 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>小说批量加密工厂</title>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-    <style>
-        body { font-family: sans-serif; padding: 40px; max-width: 800px; margin: 0 auto; background: #f0f2f5; }
-        .card { background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); margin-bottom: 20px; }
-        h2 { margin-top: 0; color: #333; }
-        .step { margin-bottom: 20px; border-left: 4px solid #4CAF50; padding-left: 15px; }
-        input[type="text"], input[type="password"] { width: 100%; padding: 12px; margin-top: 8px; box-sizing: border-box; border: 1px solid #ddd; border-radius: 6px; font-size: 16px; }
-        button { background-color: #4CAF50; color: white; border: none; padding: 12px 24px; border-radius: 6px; font-size: 16px; cursor: pointer; transition: 0.2s; }
-        button:hover { background-color: #45a049; }
-        button:disabled { background-color: #ccc; cursor: not-allowed; }
-        #file-list { margin-top: 10px; max-height: 200px; overflow-y: auto; border: 1px solid #eee; padding: 10px; border-radius: 6px; }
-        .file-item { padding: 5px; border-bottom: 1px solid #f5f5f5; font-size: 14px; display: flex; justify-content: space-between; }
-        .success { color: green; }
-        .error { color: #c62828; }
-        .pwd-toggle { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 14px; color: #666; cursor: pointer; }
-    </style>
-</head>
-<body>
-
-    <div class="card">
-        <h2>🔒 小说批量加密工具</h2>
-        <p style="color: #666;">专门适配 Google Drive 导出的 TXT 文件 ｜ <a href="decrypt.html">前往解密工具 →</a></p>
-
-        <div class="step">
-            <h3>1. 设置全局密码</h3>
-            <p style="font-size: 0.9em; color: #888;">所有选中的文件将使用同一个密码加密，密码丢失后无法找回</p>
-            <input type="password" id="password" placeholder="请输入解密密钥 (例如: mySecretKey123)">
-            <label class="pwd-toggle"><input type="checkbox" id="togglePwd"> 显示密码</label>
-        </div>
-
-        <div class="step">
-            <h3>2. 选择文件 (支持多选)</h3>
-            <input type="file" id="fileInput" multiple accept=".txt,text/plain">
-            <div id="file-list"></div>
-        </div>
-
-        <div class="step">
-            <h3>3. 开始处理</h3>
-            <button onclick="processFiles()" id="btn-process">加密并下载 ZIP 包</button>
-            <div id="status" style="margin-top: 15px; font-weight: bold;"></div>
-        </div>
-    </div>
-
-    <script>
-        // 加密格式 v2：PBKDF2-SHA256(600000 次) 派生 AES-256-GCM 密钥
-        // 输出：NOVELENC2:<盐 base64>:<IV base64>:<密文+校验标签 base64>
-        const FORMAT_PREFIX = 'NOVELENC2';
-        const PBKDF2_ITERATIONS = 600000;
-
-        const fileInput = document.getElementById('fileInput');
-        const fileListDiv = document.getElementById('file-list');
-        const statusDiv = document.getElementById('status');
-
-        document.getElementById('togglePwd').addEventListener('change', function() {
-            document.getElementById('password').type = this.checked ? 'text' : 'password';
-        });
-
-        fileInput.addEventListener('change', function() {
-            fileListDiv.innerHTML = '';
-            Array.from(this.files).forEach(f => {
-                const div = document.createElement('div');
-                div.className = 'file-item';
-                const name = document.createElement('span');
-                name.textContent = '📄 ' + f.name;
-                const size = document.createElement('span');
-                size.style.color = '#999';
-                size.textContent = (f.size / 1024).toFixed(1) + ' KB';
-                div.appendChild(name);
-                div.appendChild(size);
-                fileListDiv.appendChild(div);
-            });
-        });
-
-        function showStatus(text, ok) {
-            statusDiv.innerText = text;
-            statusDiv.className = ok === true ? 'success' : ok === false ? 'error' : '';
-        }
-
-        // 自动识别 UTF-8 / UTF-16(带 BOM) / GBK(GB18030)，避免中文 TXT 乱码后被加密
-        function decodeTextBuffer(buf) {
-            const bytes = new Uint8Array(buf);
-            if (bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) {
-                return new TextDecoder('utf-16le').decode(bytes.subarray(2));
-            }
-            if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
-                return new TextDecoder('utf-16be').decode(bytes.subarray(2));
-            }
-            try {
-                return new TextDecoder('utf-8', { fatal: true }).decode(buf).replace(/^\uFEFF/, '');
-            } catch (e) {
-                return new TextDecoder('gb18030').decode(buf);
-            }
-        }
-
-        function bytesToBase64(bytes) {
-            let binary = '';
-            const CHUNK = 0x8000; // 分块拼接，避免大文件撑爆调用栈
-            for (let i = 0; i < bytes.length; i += CHUNK) {
-                binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
-            }
-            return btoa(binary);
-        }
-
-        async function deriveKey(password, salt) {
-            const baseKey = await crypto.subtle.importKey(
-                'raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-            return crypto.subtle.deriveKey(
-                { name: 'PBKDF2', salt: salt, iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
-                baseKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
-        }
-
-        async function encryptText(text, key, saltB64) {
-            const iv = crypto.getRandomValues(new Uint8Array(12));
-            const cipherBuf = await crypto.subtle.encrypt(
-                { name: 'AES-GCM', iv: iv }, key, new TextEncoder().encode(text));
-            return [FORMAT_PREFIX, saltB64, bytesToBase64(iv), bytesToBase64(new Uint8Array(cipherBuf))].join(':');
-        }
-
-        function uniqueZipName(zip, name) {
-            if (!zip.file(name)) return name;
-            const base = name.replace(/\.txt$/i, '');
-            let i = 2;
-            while (zip.file(base + '(' + i + ').txt')) i++;
-            return base + '(' + i + ').txt';
-        }
-
-        async function processFiles() {
-            const files = fileInput.files;
-            const password = document.getElementById('password').value;
-            const btn = document.getElementById('btn-process');
-
-            if (files.length === 0) { alert('请先选择至少一个 TXT 文件'); return; }
-            if (!password.trim()) { alert('请输入加密密码'); return; }
-            if (typeof JSZip === 'undefined') { showStatus('❌ JSZip 未加载，请检查网络后刷新页面', false); return; }
-            if (!window.crypto || !crypto.subtle) {
-                showStatus('❌ 当前环境不支持 Web Crypto，请通过 HTTPS 访问或直接双击打开本地文件', false);
-                return;
-            }
-
-            btn.disabled = true;
-            showStatus('正在派生密钥...');
-
-            try {
-                // 每批次生成一个随机盐并只派生一次密钥；盐写入每个文件头，单个文件仍可独立解密
-                const salt = crypto.getRandomValues(new Uint8Array(16));
-                const saltB64 = bytesToBase64(salt);
-                const key = await deriveKey(password, salt);
-
-                const zip = new JSZip();
-                const failed = [];
-                let count = 0;
-
-                for (const file of files) {
-                    try {
-                        const text = decodeTextBuffer(await file.arrayBuffer());
-                        const encrypted = await encryptText(text, key, saltB64);
-                        const newName = uniqueZipName(zip, file.name.replace(/\.txt$/i, '') + '_enc.txt');
-                        zip.file(newName, encrypted);
-                        count++;
-                    } catch (err) {
-                        console.error('处理失败: ' + file.name, err);
-                        failed.push(file.name);
-                    }
-                    showStatus('正在加密中... (' + count + '/' + files.length + ')');
-                }
-
-                if (count === 0) {
-                    showStatus('❌ 所有文件都加密失败，未生成压缩包', false);
-                    return;
-                }
-
-                showStatus('加密完成 (' + count + '/' + files.length + ')，正在生成压缩包...');
-                const content = await zip.generateAsync({ type: 'blob' });
-                const url = URL.createObjectURL(content);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = '加密小说包.zip';
-                a.click();
-                setTimeout(() => URL.revokeObjectURL(url), 60000);
-
-                let msg = '✅ 成功！已下载“加密小说包.zip”(' + count + '/' + files.length + ')。请解压后上传到 GitHub。';
-                if (failed.length > 0) msg += ' 失败：' + failed.join('、');
-                showStatus(msg, failed.length === 0);
-            } catch (err) {
-                console.error(err);
-                showStatus('❌ 处理失败：' + (err && err.message ? err.message : err), false);
-            } finally {
-                btn.disabled = false;
-            }
-        }
-    </script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#9a4e62" />
+    <meta name="description" content="在自己的设备上，批量加密与解密小说。支持离线使用和安装到桌面。" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="小说加密" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>小说加密 · 私密文本工具</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <noscript>请启用 JavaScript，以便在本机完成小说加密与解密。</noscript>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
 </html>

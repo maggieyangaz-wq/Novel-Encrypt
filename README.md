@@ -1,73 +1,77 @@
-# Novel-Encrypt 小说批量加密工厂
+# 小说加密
 
-纯前端的 TXT 小说批量加密 / 解密工具。所有处理都在浏览器本地完成，**文件和密码不会上传到任何服务器**。
+一个可安装到桌面的小说批量加密 / 解密应用。文件、密码和结果仅在浏览器内存中处理，不上传，不写入站点存储。
 
-| 页面 | 用途 |
+采用 **TypeScript + CSS + Vite**，无前端框架、无服务端。JSZip 与旧格式兼容依赖均随应用打包，无运行时 CDN。
+
+## 使用
+
+1. 选择「加密小说」或「解密小说」，输入密码。
+2. 选择或拖入多个 TXT 文件，开始处理。
+3. 下载 ZIP；部分失败时仍可下载成功的结果，具体原因显示在文件列表。
+
+支持追加文件、移除文件、取消处理和再次下载。文件与结果只保留到页面关闭或清空；请先下载结果。忘记密码无法找回。
+
+新版本保持 `NOVELENC2` 参数与旧版 CryptoJS 文件的解密兼容；原来的 `decrypt.html` 链接继续可用。编码、命名规则和阅读器接口见 [格式文档](docs/format.md)。
+
+## 安装与离线
+
+- **电脑 Chrome / Edge、Android Chrome**：点击「安装应用」或浏览器安装入口。
+- **iPhone / iPad**：Safari → 分享 → 添加到主屏幕。
+- **Mac Safari**：支持的系统版本可从文件菜单添加到程序坞。
+
+首次联网打开，等待底部显示「已就绪，可离线使用」。此后可离线打开、加密、解密和下载。浏览器清除站点缓存后需要再次联网准备。
+
+应用更新会提示，清空当前文件和密码后才允许点击更新，避免打断批次。安装需要 HTTPS 或本机 localhost；不再支持双击源 HTML 直接运行。
+
+## Cloudflare 部署
+
+**从旧的 HTML 版本迁移时，需要检查构建目录。应发布 `dist`，不要发布仓库根目录。**
+
+| 配置 | Cloudflare Pages | Cloudflare Workers 静态资源 |
+| --- | --- | --- |
+| 框架预设 | 无 / Vite | 使用仓库配置 |
+| 安装 | 自动 `npm ci` | 自动 `npm ci` |
+| 构建命令 | `npm run build` | 可留空，Wrangler 会执行构建 |
+| 输出目录 | `dist` | `wrangler.jsonc` 已指定 `./dist` |
+| 部署命令 | 平台自动执行 | `npx wrangler deploy` |
+| Node.js | 24 | 24 |
+
+Workers 项目名默认为 `novel-encrypt`；如果现有 Worker 名称不同，部署前将 `wrangler.jsonc` 的 `name` 改为现有名称，保留原域名。若旧部署命令带 `--assets=.`，请移除该覆盖参数。Pages 项目继续使用 Pages，不需要切换托管产品。
+
+本仓库不包含 Cloudflare 账号凭据，也不会自动创建另一个托管站点。仓库可以保持私有，由 Cloudflare 的 GitHub 集成读取。
+
+配置依据：[Cloudflare 静态资源](https://developers.cloudflare.com/workers/static-assets/)、[Vite 构建](https://vite.dev/guide/build)、[PWA 安装要求](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)。
+
+## 本地开发
+
+Node.js 24，首次安装后：
+
+```sh
+npm ci
+npm run dev
+```
+
+```sh
+npm test             # 加密协议、编码、批量处理与取消测试
+npm run build        # TypeScript 检查、构建与离线资源清单
+npx playwright install chromium
+npm run test:e2e     # 桌面和移动视口的浏览器测试
+npm run preview     # 验证正式构建与离线功能
+```
+
+`npm run deploy` 可通过已登录的 Wrangler 部署到 Cloudflare Workers。GitHub Actions 在 PR 和 main 提交上执行测试及构建。
+
+## 代码结构
+
+| 路径 | 用途 |
 | --- | --- |
-| `index.html` | 批量加密：选择多个 `.txt`，输出 `xxx_enc.txt` 打包成 ZIP |
-| `decrypt.html` | 批量解密：选择多个 `xxx_enc.txt`，还原 `xxx.txt` 打包成 ZIP |
+| `src/main.ts`、`src/styles.css` | 界面和交互、响应式样式 |
+| `src/crypto.ts`、`src/encoding.ts`、`src/batch.ts` | 加解密、文本解码、ZIP 批处理 |
+| `src/pwa.ts`、`src/sw.template.js` | 安装、离线缓存和更新提示 |
+| `scripts/build-sw.mjs` | 按构建内容生成版本化缓存 |
+| `public/manifest.webmanifest`、`public/icons/` | 应用名称、快捷入口和多尺寸图标 |
+| `design/`、`scripts/generate-icons.mjs` | 图标源图、提示词与导出脚本 |
+| `tests/` | 独立加密兼容测试与真实浏览器测试 |
 
-## 使用方法
-
-1. 打开页面（GitHub Pages 在线访问，或直接双击本地 HTML 文件）。
-2. 输入全局密码（所有文件共用同一个密码，**密码丢失后无法找回**）。
-3. 多选 `.txt` 文件，点击按钮，浏览器会自动下载 ZIP 压缩包。
-4. 解压后将 `_enc.txt` 文件上传到 GitHub 等托管处即可。
-
-> 打包下载依赖 CDN 上的 JSZip，加载页面时需要联网。
-
-## 文本编码支持
-
-读取文件时会自动识别编码，避免中文乱码：
-
-- UTF-8（含 BOM）
-- UTF-16 LE / BE（带 BOM，常见于 Windows 记事本）
-- GBK / GB2312（按 GB18030 解码）
-
-解密输出统一为 UTF-8。
-
-## 加密格式（v2）
-
-每个加密文件是一行纯 ASCII 文本：
-
-```
-NOVELENC2:<盐 base64>:<IV base64>:<密文+校验标签 base64>
-```
-
-- 算法：AES-256-GCM（Web Crypto API，带完整性校验，密码错误会明确报错）
-- 密钥派生：PBKDF2-SHA256，600,000 次迭代，16 字节随机盐
-- IV：每个文件独立的 12 字节随机值
-- 同一批次的文件共用一个随机盐（密钥只需派生一次，批量处理快），盐写在每个文件头部，单个文件可独立解密
-
-### 在阅读器中集成解密
-
-任何网页阅读器都可以用下面这段无依赖的代码解密 v2 格式：
-
-```js
-async function decryptNovel(content, password) {
-  const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-  const parts = content.trim().split(':');
-  if (parts[0] !== 'NOVELENC2' || parts.length !== 4) throw new Error('不是 NOVELENC2 格式');
-  const baseKey = await crypto.subtle.importKey(
-    'raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-  const key = await crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: b64(parts[1]), iterations: 600000, hash: 'SHA-256' },
-    baseKey, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(parts[2]) }, key, b64(parts[3]));
-  return new TextDecoder().decode(plain);
-}
-```
-
-## 旧版文件兼容
-
-早期版本使用 `CryptoJS.AES.encrypt(text, password)`（OpenSSL 兼容格式，内容以 `U2FsdGVkX1` 开头）。
-
-- `decrypt.html` **同时支持新旧两种格式**，旧文件无需重新加密即可解密。
-- 新版加密输出与旧格式**不兼容**：如果你有基于 `CryptoJS.AES.decrypt` 的外部阅读器，请按上面的代码片段升级，或继续用 `decrypt.html` 解密。
-- 升级原因：旧格式的密钥派生基于 MD5（OpenSSL EVP_BytesToKey）且无完整性校验；新格式使用 PBKDF2 + AES-GCM，抗暴力破解更强，且能可靠检测密码错误。
-
-## 安全说明
-
-- 浏览器需支持 Web Crypto API：通过 HTTPS 访问（GitHub Pages 即可）或直接打开本地文件均可，普通 HTTP 站点不行。
-- 前端加密的强度取决于密码本身，请使用足够长且不易猜测的密码。
-- 这是静态页面，没有后端，不存储任何数据。
+Service Worker 仅缓存构建出的应用资源。密码强度由使用者选择；大量文本和 ZIP 在内存中处理，设备内存不足时请减少单批文件数量。
