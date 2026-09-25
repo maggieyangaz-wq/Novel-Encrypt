@@ -65,3 +65,17 @@ test('errors and malicious-looking filenames remain safe text', async ({ page })
   await expect(page.locator('#download')).toBeHidden();
   await expect(page.locator('#process')).toBeEnabled();
 });
+
+test('pinch and double-tap zoom are disabled', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'touch gestures only apply to mobile');
+  await page.goto('/');
+  expect(await page.locator('meta[name="viewport"]').getAttribute('content')).toContain('user-scalable=no');
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).touchAction)).toBe('pan-x pan-y');
+  const allowed = await page.evaluate(() => {
+    const target = document.querySelector('h1')!;
+    const touch = (identifier: number) => new Touch({ identifier, target, clientX: 100 + identifier * 50, clientY: 200 });
+    const move = (touches: Touch[]) => target.dispatchEvent(new TouchEvent('touchmove', { touches, bubbles: true, cancelable: true }));
+    return { pinch: move([touch(0), touch(1)]), scroll: move([touch(0)]) };
+  });
+  expect(allowed).toEqual({ pinch: false, scroll: true });
+});

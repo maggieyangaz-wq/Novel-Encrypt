@@ -209,6 +209,10 @@ $('#dropzone').addEventListener('drop', (event) => {
 // Avoid accidental navigation when a file is dropped outside the upload target.
 window.addEventListener('dragover', (event) => event.preventDefault());
 window.addEventListener('drop', (event) => event.preventDefault());
+// Block pinch zoom, including iOS Safari (which ignores user-scalable=no) and trackpad pinch (ctrl + wheel).
+for (const eventName of ['gesturestart', 'gesturechange'] as const) document.addEventListener(eventName, (event) => event.preventDefault());
+document.addEventListener('touchmove', (event) => { if (event.touches.length > 1) event.preventDefault(); }, { passive: false });
+window.addEventListener('wheel', (event) => { if (event.ctrlKey) event.preventDefault(); }, { passive: false });
 $('#cancel').addEventListener('click', () => { controller?.abort(); status('正在取消，等待当前步骤结束…'); });
 password.addEventListener('input', notifyWork);
 window.addEventListener('beforeunload', (event) => { if (busy) { event.preventDefault(); event.returnValue = ''; } });
