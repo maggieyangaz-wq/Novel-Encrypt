@@ -24,22 +24,21 @@
 
 应用更新会提示，清空当前文件和密码后才允许点击更新，避免打断批次。安装需要 HTTPS 或本机 localhost；不再支持双击源 HTML 直接运行。
 
-## Cloudflare 部署
+## 部署
 
-**从旧的 HTML 版本迁移时，需要检查构建目录。应发布 `dist`，不要发布仓库根目录。**
+线上版本只部署在 **Cloudflare Workers**。GitHub Pages 已停用，请使用 Cloudflare 上的地址。
 
-| 配置 | Cloudflare Pages | Cloudflare Workers 静态资源 |
-| --- | --- | --- |
-| 框架预设 | 无 / Vite | 使用仓库配置 |
-| 安装 | 自动 `npm ci` | 自动 `npm ci` |
-| 构建命令 | `npm run build` | 可留空，Wrangler 会执行构建 |
-| 输出目录 | `dist` | `wrangler.jsonc` 已指定 `./dist` |
-| 部署命令 | 平台自动执行 | `npx wrangler deploy` |
-| Node.js | 24 | 24 |
+Cloudflare 通过 GitHub 集成（Workers Builds）读取本仓库：合并到 `main` 后自动发布正式版，其他分支和 PR 会生成预览链接。发布的是构建目录 `dist`，不是仓库根目录。
 
-Workers 项目名默认为 `novel-encrypt`；如果现有 Worker 名称不同，部署前将 `wrangler.jsonc` 的 `name` 改为现有名称，保留原域名。若旧部署命令带 `--assets=.`，请移除该覆盖参数。Pages 项目继续使用 Pages，不需要切换托管产品。
+| 配置 | 值 |
+| --- | --- |
+| 安装 | 自动 `npm ci` |
+| 构建命令 | 可留空，Wrangler 按 `wrangler.jsonc` 执行 `npm run build` |
+| 输出目录 | `wrangler.jsonc` 已指定 `./dist` |
+| 部署命令 | `npx wrangler deploy`（不要带 `--assets=.`） |
+| Node.js | 24 |
 
-本仓库不包含 Cloudflare 账号凭据，也不会自动创建另一个托管站点。仓库可以保持私有，由 Cloudflare 的 GitHub 集成读取。
+Worker 名称为 `novel-encrypt`，需与 `wrangler.jsonc` 的 `name` 一致。本仓库不包含 Cloudflare 账号凭据，仓库可以保持私有。
 
 配置依据：[Cloudflare 静态资源](https://developers.cloudflare.com/workers/static-assets/)、[Vite 构建](https://vite.dev/guide/build)、[PWA 安装要求](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)。
 
@@ -60,7 +59,7 @@ npm run test:e2e     # 桌面和移动视口的浏览器测试
 npm run preview     # 验证正式构建与离线功能
 ```
 
-`npm run deploy` 可通过已登录的 Wrangler 部署到 Cloudflare Workers。GitHub Actions 在 PR 和 main 提交上执行测试及构建。
+`npm run deploy` 可通过已登录的 Wrangler 部署到 Cloudflare Workers。GitHub Actions 只在 PR 和 main 提交上执行测试及构建，不负责部署。
 
 ## 代码结构
 

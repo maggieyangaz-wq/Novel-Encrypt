@@ -79,3 +79,13 @@ test('pinch and double-tap zoom are disabled', async ({ page, isMobile }) => {
   });
   expect(allowed).toEqual({ pinch: false, scroll: true });
 });
+
+test('long press does not select page text on touch screens', async ({ page, isMobile }) => {
+  await page.goto('/');
+  const userSelect = (selector: string) => page.locator(selector).evaluate((element) => getComputedStyle(element).userSelect);
+  expect(await userSelect('h1')).toBe(isMobile ? 'none' : 'auto');
+  expect(await userSelect('.help-content')).toBe(isMobile ? 'none' : 'auto');
+  expect(await userSelect('#password')).not.toBe('none');
+  await page.locator('#password').fill('可以编辑');
+  await expect(page.locator('#password')).toHaveValue('可以编辑');
+});
