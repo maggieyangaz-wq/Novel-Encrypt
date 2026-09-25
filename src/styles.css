@@ -13,6 +13,11 @@
 * { box-sizing: border-box; }
 /* Allow scrolling only: no pinch or double-tap zoom, like a native app. */
 html { touch-action: pan-x pan-y; }
+/* On touch screens, long press should not select text or open the callout menu; the password field stays editable. */
+@media (pointer: coarse) {
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  input { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+}
 body { margin: 0; min-width: 320px; }
 body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(ellipse at 82% 15%, #f8ecef 0, transparent 48%); }
 button, input { font: inherit; }
