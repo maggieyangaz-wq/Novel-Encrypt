@@ -11,6 +11,8 @@
   --border: #eae0e3;
 }
 * { box-sizing: border-box; }
+/* Allow scrolling only: no pinch or double-tap zoom, like a native app. */
+html { touch-action: pan-x pan-y; }
 body { margin: 0; min-width: 320px; }
 body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(ellipse at 82% 15%, #f8ecef 0, transparent 48%); }
 button, input { font: inherit; }
