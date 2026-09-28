@@ -15,7 +15,7 @@ $('#app').innerHTML = `
   </header>
   <main class="page">
     <div id="update-banner" class="update-banner" role="status" hidden>
-      <span id="update-hint"></span><button class="button button-small" id="update-app">更新应用</button>
+      <span id="update-hint"></span>
     </div>
     <section class="intro" aria-labelledby="title">
       <div class="eyebrow"><span></span> 为你的文字，留一把钥匙</div>
@@ -79,7 +79,7 @@ $('#app').innerHTML = `
         <p><strong>如何使用？</strong>选择加密或解密，输入同一个密码，添加一个或多个 TXT 文件。完成后下载 ZIP，解压即可获得结果，原始文件不会被修改。</p>
         <p><strong>支持哪些格式？</strong>导入 TXT 文本；加密后文件名增加 _enc，解密后恢复原文件名。同名结果自动编号，不会互相覆盖。</p>
         <p><strong>处理失败怎么办？</strong>在文件列表查看具体原因。部分失败时仍可下载成功的文件；修正密码或文件后可重新处理。取消会丢弃本批次结果。</p>
-        <p><strong>离线和更新</strong>第一次联网打开，等页面底部显示「已就绪，可离线使用」。缓存只保存应用资源，文件、密码与结果不保存到站点存储；关闭页面前请下载结果。新版本会提示更新。</p>
+        <p><strong>离线和更新</strong>第一次联网打开，等页面底部显示「已就绪，可离线使用」。缓存只保存应用资源，文件、密码与结果不保存到站点存储；关闭页面前请下载结果。联网发现新版本后会自动更新；若有未完成的操作，会等你下载结果并清空文件与密码。</p>
       </div>
     </details>
     <footer><span class="offline"><i></i><span id="offline-status">正在检查应用状态…</span></span><span>你的文字，始终在你手中。</span></footer>

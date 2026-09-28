@@ -8,11 +8,11 @@ export function setupPwa(hasWork: () => boolean): void {
   const dialog = document.querySelector<HTMLDialogElement>('#install-dialog')!;
   const offline = document.querySelector<HTMLElement>('#offline-status')!;
   const updateBanner = document.querySelector<HTMLElement>('#update-banner')!;
-  const update = document.querySelector<HTMLButtonElement>('#update-app')!;
   const updateHint = document.querySelector<HTMLElement>('#update-hint')!;
   let prompt: InstallPromptEvent | undefined;
   let registration: ServiceWorkerRegistration | undefined;
   let reloadRequested = false;
+  let updatedController = false;
   let ready = false;
   const display = matchMedia('(display-mode: standalone)');
   const isStandalone = () => display.matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
@@ -44,28 +44,44 @@ export function setupPwa(hasWork: () => boolean): void {
       ? (navigator.onLine ? '已就绪，可离线使用' : '离线模式 · 可以正常使用')
       : (navigator.onLine ? '正在准备离线使用…' : '尚未准备好离线资源');
   };
-  window.addEventListener('online', reflectNetwork);
+  const checkForUpdates = () => {
+    if (navigator.onLine) void registration?.update().catch(() => {});
+  };
+  window.addEventListener('online', () => { reflectNetwork(); checkForUpdates(); });
   window.addEventListener('offline', reflectNetwork);
   const reflectUpdate = () => {
-    if (!registration?.waiting || !navigator.serviceWorker.controller) {
+    if (reloadRequested) {
+      if (updatedController && !hasWork()) { location.reload(); return; }
+      updateBanner.hidden = false;
+      updateHint.textContent = updatedController
+        ? '新版本已就绪。下载结果并清空文件与密码后会自动更新。'
+        : '正在应用新版本…';
+      return;
+    }
+    const worker = registration?.waiting;
+    if (!worker || !navigator.serviceWorker.controller) {
       updateBanner.hidden = true;
       return;
     }
     updateBanner.hidden = false;
-    update.disabled = hasWork();
-    updateHint.textContent = hasWork() ? '新版本已就绪，下载结果并清空文件与密码后即可更新。' : '新版本已就绪，可以更新应用。';
+    if (hasWork()) {
+      updateHint.textContent = '新版本已下载。下载结果并清空文件与密码后会自动更新。';
+      return;
+    }
+    reloadRequested = true;
+    updatedController = false;
+    updateHint.textContent = '正在应用新版本…';
+    worker.postMessage({ type: 'SKIP_WAITING' });
   };
   window.addEventListener('workchange', reflectUpdate);
-  update.addEventListener('click', () => {
-    if (!registration?.waiting || hasWork()) return;
-    reloadRequested = true;
-    registration.waiting.postMessage({ type: 'SKIP_WAITING' });
-  });
   if (!import.meta.env.PROD || !('serviceWorker' in navigator) || !isSecureContext) {
     offline.textContent = import.meta.env.DEV ? '开发预览 · 离线功能在正式版启用' : '当前浏览器暂不支持离线缓存';
     return;
   }
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloadRequested) location.reload(); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    updatedController = true;
+    reflectUpdate();
+  });
   reflectNetwork();
   void navigator.serviceWorker.register(new URL('./sw.js', document.baseURI), { scope: './', updateViaCache: 'none' })
     .then(async (value) => {
@@ -79,9 +95,13 @@ export function setupPwa(hasWork: () => boolean): void {
       ready = true;
       reflectNetwork();
       reflectUpdate();
+      checkForUpdates();
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && navigator.onLine) void registration?.update().catch(() => {});
+        if (document.visibilityState === 'visible') checkForUpdates();
       });
+      window.setInterval(() => {
+        if (document.visibilityState === 'visible') checkForUpdates();
+      }, 60 * 60 * 1000);
     })
     .catch(() => { offline.textContent = '离线准备失败，联网刷新后可重试'; });
 }
