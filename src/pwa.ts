@@ -3,8 +3,14 @@ interface InstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-export function setupPwa(hasWork: () => boolean): void {
+export function setupPwa(hasWork: () => boolean, native = false): void {
   const install = document.querySelector<HTMLButtonElement>('#install')!;
+  if (native) {
+    // 安卓应用：界面已打包在 APK 里，本来就离线可用，不需要安装按钮、离线缓存和网页更新检查
+    install.hidden = true;
+    document.querySelector<HTMLElement>('#offline-status')!.textContent = '安卓应用 · 全程离线，不联网';
+    return;
+  }
   const dialog = document.querySelector<HTMLDialogElement>('#install-dialog')!;
   const offline = document.querySelector<HTMLElement>('#offline-status')!;
   const updateBanner = document.querySelector<HTMLElement>('#update-banner')!;

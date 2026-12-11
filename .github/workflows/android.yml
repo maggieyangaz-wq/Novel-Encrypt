@@ -1,0 +1,236 @@
+# 安卓构建与模拟器测试（被 ci.yml 与 release.yml 调用，不单独触发）
+#
+# 每次构建三个 APK：
+#   正式包    NovelEncrypt-<版本>-Android.apk          应用 ID com.novelencrypt.app，发版时上传到 Release
+#   快照包    NovelEncrypt-<版本>-snapshot.<提交>-Android.apk
+#             应用 ID com.novelencrypt.app.snapshot，桌面名「小说加密快照」，和正式版可以同时安装、互不覆盖；
+#             versionCode 按构建时间递增，新快照总能覆盖旧快照
+#   测试包    下一版本号 + 打开 WebView 调试，只用来测试覆盖升级和操作界面，从不发布
+# 测试：安卓 11（API 30）安装、启动、覆盖升级；最新安卓（Google 目前提供的最新系统镜像）再加上
+#       真正加密、解密一遍并检查结果存进「下载/小说加密」，以及快照包能与正式版同时安装。
+#
+# 签名：仓库 Actions 密钥 ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS
+#       （/ ANDROID_KEY_PASSWORD）。正式发版缺少密钥直接失败；其他构建退回调试签名，只能测试用。
+name: Android
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: 正式发版：缺少签名密钥时失败，并把正式包上传到草稿 Release v<版本>（调用方要给 contents write）
+        type: boolean
+        default: false
+      previous-version:
+        description: 上一正式版版本号，用来测试从上一版覆盖升级、检查签名证书一致；为空则跳过
+        type: string
+        default: ''
+      snapshot:
+        description: 快照包放哪里：none（只构建测试，不保存，不占 Actions 存储）或 prerelease（替换仓库里的「最新快照」预发布）
+        type: string
+        default: none
+
+# 不在这里声明 permissions：沿用调用方给的权限（ci.yml 只读；release.yml 给 contents write 用来上传 APK）
+env:
+  FORCE_COLOR: '1'
+
+jobs:
+  android:
+    name: 安卓构建与模拟器测试
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: scripts/ci/retry.sh 3 npm ci --no-audit --no-fund
+
+      - name: Version
+        run: |
+          version="$(node scripts/version.mjs get)"
+          short="$(git rev-parse --short=7 HEAD)"
+          {
+            echo "VERSION=$version"
+            echo "NEXT_VERSION=$(node scripts/version.mjs next)"
+            echo "SNAPSHOT_NAME=$version-snapshot.$short"
+            # 快照包 versionCode：2026-01-01 起的分钟数，按构建时间递增，PR 和 main 的快照之间也不会倒退
+            echo "SNAPSHOT_CODE=$(( ($(date +%s) - 1767225600) / 60 ))"
+          } >> "$GITHUB_ENV"
+          echo "### 小说加密 v$version（$short）" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build web and sync Capacitor
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Set up signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+        run: scripts/android/signing.sh setup "${{ inputs.release }}"
+
+      - name: Build release APK
+        working-directory: android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          # Maven Central 经常对 GitHub 运行器限流（429），依赖先从 Google 的镜像下载，失败再重试
+          ../scripts/ci/retry.sh 3 ./gradlew assembleRelease --no-daemon --console=plain \
+            --init-script "$GITHUB_WORKSPACE/scripts/android/ci-maven-mirror.gradle"
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk/NovelEncrypt-${VERSION}-Android.apk"
+
+      - name: Build snapshot APK
+        working-directory: android
+        env:
+          NE_APP_ID: com.novelencrypt.app.snapshot
+          NE_APP_LABEL: 小说加密快照
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export NE_VERSION_CODE="$SNAPSHOT_CODE" NE_VERSION_NAME="$SNAPSHOT_NAME"
+          ../scripts/ci/retry.sh 3 ./gradlew assembleRelease --no-daemon --console=plain \
+            --init-script "$GITHUB_WORKSPACE/scripts/android/ci-maven-mirror.gradle"
+          mkdir -p "$RUNNER_TEMP/snapshot"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/snapshot/NovelEncrypt-${SNAPSHOT_NAME}-Android.apk"
+
+      - name: Build next-version test APK (tests only, never published)
+        working-directory: android
+        env:
+          NE_WEBVIEW_DEBUG: '1'
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export NE_VERSION="$NEXT_VERSION"
+          (cd .. && npx cap sync android)
+          ../scripts/ci/retry.sh 3 ./gradlew assembleRelease --no-daemon --console=plain \
+            --init-script "$GITHUB_WORKSPACE/scripts/android/ci-maven-mirror.gradle"
+          mkdir -p "$RUNNER_TEMP/apk-test"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk-test/NovelEncrypt-${NEXT_VERSION}-Android-test.apk"
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/novel-encrypt-release.keystore"
+
+      - name: Download previous release APK
+        if: inputs.previous-version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ inputs.previous-version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/apk-previous"
+          gh release download "v${PREVIOUS}" --repo "$GITHUB_REPOSITORY" --pattern "*-Android.apk" --dir "$RUNNER_TEMP/apk-previous" \
+            || { if [ "${{ inputs.release }}" = true ]; then echo "::error::没能下载上一正式版 v${PREVIOUS} 的 APK，无法确认签名一致，停止发版"; exit 1; fi
+                 echo "::warning::没能下载上一正式版 v${PREVIOUS} 的 APK"; }
+
+      - name: Check signing certificate
+        run: |
+          previous="$(ls "$RUNNER_TEMP"/apk-previous/*-Android.apk 2>/dev/null | head -1 || true)"
+          if [ "$SIGNED" = true ]; then
+            scripts/android/signing.sh verify "$RUNNER_TEMP/apk/NovelEncrypt-${VERSION}-Android.apk" "$previous"
+          else
+            echo "调试签名构建，跳过证书检查"
+          fi
+          echo "- 签名：$([ "$SIGNED" = true ] && echo 正式签名 || echo 调试签名（只能测试用）)" >> "$GITHUB_STEP_SUMMARY"
+
+      # 每项测试一个步骤：哪一项没过，运行页面上直接看得到
+      - name: Android 11 (API 30) - install, launch and upgrade test
+        run: |
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          scripts/android/start-emulator.sh 30
+          previous="$(ls "$RUNNER_TEMP"/apk-previous/*-Android.apk 2>/dev/null | head -1 || true)"
+          scripts/android/install-test.sh \
+            "$RUNNER_TEMP/apk/NovelEncrypt-${VERSION}-Android.apk" \
+            "$RUNNER_TEMP/apk-test/NovelEncrypt-${NEXT_VERSION}-Android-test.apk" \
+            "$RUNNER_TEMP/android-test-30" \
+            "$previous"
+          scripts/android/stop-emulator.sh
+
+      - name: Newest Android - start emulator
+        run: scripts/android/start-emulator.sh latest
+
+      - name: Newest Android - install, launch and upgrade test
+        run: |
+          previous="$(ls "$RUNNER_TEMP"/apk-previous/*-Android.apk 2>/dev/null | head -1 || true)"
+          scripts/android/install-test.sh \
+            "$RUNNER_TEMP/apk/NovelEncrypt-${VERSION}-Android.apk" \
+            "$RUNNER_TEMP/apk-test/NovelEncrypt-${NEXT_VERSION}-Android-test.apk" \
+            "$RUNNER_TEMP/android-test-latest" \
+            "$previous" \
+            --require-ui
+
+      - name: Newest Android - encrypt, decrypt and save to Downloads
+        # 安卓 17 模拟器（软件渲染）偶尔整个系统进程崩溃重启，与应用无关。
+        # 只有系统进程确实重启过才重测一次；应用自己的问题照样直接失败。
+        run: |
+          before="$(adb shell pidof system_server 2>/dev/null | tr -d '\r' || true)"
+          if node scripts/android/ui-test.mjs "$RUNNER_TEMP/android-ui-test"; then exit 0; fi
+          sleep 5
+          after="$(timeout 20 adb shell pidof system_server 2>/dev/null | tr -d '\r' || true)"
+          if [ -n "$before" ] && [ "$before" = "$after" ]; then exit 1; fi
+          echo "::warning::界面测试途中模拟器系统进程重启（$before → ${after:-无}），等系统恢复后重测一次"
+          scripts/android/wait-ready.sh 300 || { echo "::error::模拟器系统一直没有恢复"; exit 1; }
+          node scripts/android/ui-test.mjs "$RUNNER_TEMP/android-ui-test"
+
+      - name: Newest Android - snapshot installs beside the official app
+        run: |
+          result="$(adb install -r "$RUNNER_TEMP/snapshot/NovelEncrypt-${SNAPSHOT_NAME}-Android.apk" 2>&1 | tr -d '\r' || true)"
+          echo "$result"
+          grep -q '^Success' <<<"$result" || { echo "::error::快照包安装失败"; exit 1; }
+          packages="$(adb shell pm list packages com.novelencrypt | tr -d '\r' | sort)"
+          echo "$packages"
+          grep -qx 'package:com.novelencrypt.app' <<<"$packages"
+          grep -qx 'package:com.novelencrypt.app.snapshot' <<<"$packages"
+          scripts/android/launch-check.sh com.novelencrypt.app.snapshot snapshot "$RUNNER_TEMP/android-test-latest" --require-ui
+          echo "✓ 快照包与正式版同时安装，正常启动"
+
+      - name: Newest Android - stop emulator
+        if: always()
+        run: scripts/android/stop-emulator.sh
+
+      # 截图以文本打进日志（折叠起来），没法下载附件时也能从日志里还原查看
+      - name: Print small test screenshots to the log
+        if: always()
+        continue-on-error: true
+        run: |
+          shopt -s nullglob
+          for f in "$RUNNER_TEMP"/android-test-*/*.png "$RUNNER_TEMP"/android-ui-test/*.png; do
+            name="$(basename "$(dirname "$f")")-$(basename "$f" .png)"
+            echo "::group::截图 $name"
+            base64 -w 120 "$f" | sed "s/^/SHOT $name /"
+            echo "::endgroup::"
+          done
+
+      - name: Upload release APK to draft release
+        if: inputs.release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v${VERSION}" "$RUNNER_TEMP/apk/NovelEncrypt-${VERSION}-Android.apk" --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Replace the snapshot pre-release
+        if: inputs.snapshot == 'prerelease'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="$RUNNER_TEMP/snapshot/NovelEncrypt-${SNAPSHOT_NAME}-Android.apk"
+          (cd "$RUNNER_TEMP/snapshot" && sha256sum "$(basename "$apk")" > SHA256SUMS.txt)
+          cat > "$RUNNER_TEMP/snapshot-notes.md" <<NOTES
+          main 分支最新提交 ${GITHUB_SHA:0:7} 的安卓快照包，每次合并都会自动替换。
+
+          - 桌面名「小说加密快照」，和正式版「小说加密」可以同时安装，互不覆盖
+          - 新快照可以直接覆盖安装旧快照
+          - 需要安卓 11 或更高版本
+          - 快照只用来试新改动；日常请用正式版
+          NOTES
+          gh release delete snapshot --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes 2>/dev/null || true
+          gh release create snapshot "$apk" "$RUNNER_TEMP/snapshot/SHA256SUMS.txt" --repo "$GITHUB_REPOSITORY" \
+            --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "最新快照 ${SNAPSHOT_NAME}" --notes-file "$RUNNER_TEMP/snapshot-notes.md"
+          echo "- 快照包已更新：[最新快照](https://github.com/${GITHUB_REPOSITORY}/releases/tag/snapshot)" >> "$GITHUB_STEP_SUMMARY"
