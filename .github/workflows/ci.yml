@@ -28,6 +28,9 @@ jobs:
       - run: scripts/ci/retry.sh 3 npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
+      # 浏览器依赖只来自 Ubuntu 官方源；GitHub 镜像自带的微软软件源偶尔返回 403，会让 apt update 整体失败
+      - name: 去掉用不到的微软软件源
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
       - run: scripts/ci/retry.sh 3 npx playwright install --with-deps chromium
       - run: npm run test:e2e
 
