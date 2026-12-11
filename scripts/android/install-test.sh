@@ -50,10 +50,13 @@ diagnose() {
   grep -o 'text="[^"]\+"\|content-desc="[^"]\+"' "$out/ui-api${api}-$1.xml" 2>/dev/null | head -40 || true
   echo "---- logcat（$1，API $api）----"
   grep -iE "$pkg|chromium|AndroidRuntime|Capacitor" "$out/logcat-api${api}-$1.txt" 2>/dev/null | tail -60 || true
+  echo "---- 崩溃记录（$1，API $api）----"
+  adb logcat -b crash -d 2>/dev/null | tr -d '\r' | tail -80 || true
 }
 
 launch_and_check() {
-  local label="$1" text="" pid=""
+  local label="$1" attempt="${2:-1}" text="" pid="" system_before system_after
+  system_before="$(adb shell pidof system_server | tr -d '\r' || true)"
   adb logcat -c || true
   adb shell am force-stop "$pkg" || true
   # 新版系统装完后软件包信息偶尔要过几秒才可查到（会报 Activity does not exist），稍等重试
@@ -84,7 +87,16 @@ launch_and_check() {
     [ "$i" -ge 5 ] && grep -q '小说加密没能打开' <<<"$text" && break
   done
   adb logcat -d > "$out/logcat-api${api}-$label.txt" || true
-  if [ -z "$pid" ]; then diagnose "$label"; echo "::error::$label 启动后进程不存在（API $api）"; exit 1; fi
+  system_after="$(adb shell pidof system_server | tr -d '\r' || true)"
+  if [ -z "$pid" ] && [ "$system_after" != "$system_before" ] && [ "$attempt" -lt 2 ]; then
+    # 模拟器的系统服务自己重启了，应用跟着被关掉：记下崩溃记录，等系统就绪后再试一次
+    echo "::warning::API $api 模拟器的系统服务在测试中重启了（$system_before → $system_after），等它就绪后重试一次"
+    adb logcat -b crash -d 2>/dev/null | tr -d '\r' | tail -80 || true
+    "$(dirname "$0")/wait-ready.sh" 300 || exit 1
+    launch_and_check "$label" 2
+    return
+  fi
+  if [ -z "$pid" ]; then diagnose "$label"; echo "::error::$label 启动后进程不存在（API $api，系统服务 $system_before → $system_after）"; exit 1; fi
   if grep -A5 "FATAL EXCEPTION" "$out/logcat-api${api}-$label.txt" | grep -q "$pkg"; then
     diagnose "$label"; echo "::error::$label 运行时崩溃（API $api）"; exit 1
   fi
