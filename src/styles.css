@@ -188,3 +188,7 @@ dialog::backdrop { background: #2a182b66; backdrop-filter: blur(5px); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* 脚本没能运行时的提示（index.html）：构建后的样式表由 <link> 直接加载，不依赖脚本；4 秒后才显示，正常打开时看不到 */
+.boot-hint { opacity: 0; margin: 40vh 24px 0; text-align: center; color: #6b5a5f; font: 16px/1.7 system-ui, sans-serif; animation: boot-hint 0s 4s forwards; }
+@keyframes boot-hint { to { opacity: 1; } }
