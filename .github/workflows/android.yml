@@ -206,6 +206,18 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      # 截图缩小后以文本打进日志（折叠起来），没法下载附件时也能从日志里还原查看
+      - name: Print small test screenshots to the log
+        if: always()
+        run: |
+          shopt -s nullglob
+          for f in "$RUNNER_TEMP"/android-test-*/*.png "$RUNNER_TEMP"/android-ui-test/*.png; do
+            name="$(basename "$(dirname "$f")")-$(basename "$f" .png)"
+            echo "::group::截图 $name"
+            convert "$f" -resize 360x -quality 60 jpg:- | base64 -w 120 | sed "s/^/SHOT $name /"
+            echo "::endgroup::"
+          done
+
       - name: Upload release APK to draft release
         if: inputs.release
         env:
