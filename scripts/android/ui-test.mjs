@@ -73,7 +73,6 @@ try {
     assert.ok(!layout.text.includes(word), `安卓应用界面里不应出现「${word}」`);
   }
   screenshot('1-home.png');
-  await page.screenshot({ path: join(out, '1-home-full.png'), fullPage: true }).catch(() => {});
 
   // 用 DataTransfer 给文件选择框放入文件，与用户在系统文件选择器里选文件后的效果相同
   const addFile = (name, text) => page.evaluate(([fileName, content]) => {
