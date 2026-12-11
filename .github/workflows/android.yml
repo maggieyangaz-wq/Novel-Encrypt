@@ -178,9 +178,7 @@ jobs:
           echo "$packages"
           grep -qx 'package:com.novelencrypt.app' <<<"$packages"
           grep -qx 'package:com.novelencrypt.app.snapshot' <<<"$packages"
-          adb shell am start -W -n com.novelencrypt.app.snapshot/com.novelencrypt.app.MainActivity | tr -d '\r'
-          sleep 5
-          [ -n "$(adb shell pidof com.novelencrypt.app.snapshot | tr -d '\r')" ] || { echo "::error::快照包启动后进程不存在"; exit 1; }
+          scripts/android/launch-check.sh com.novelencrypt.app.snapshot snapshot "$RUNNER_TEMP/android-test-latest" --require-ui
           echo "✓ 快照包与正式版同时安装，正常启动"
 
       - name: Newest Android - stop emulator
