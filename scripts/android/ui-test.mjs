@@ -22,8 +22,10 @@ mkdirSync(out, { recursive: true });
 
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).replace(/\r/g, '');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const screenshot = (name) => {
-  try { writeFileSync(join(out, name), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64 * 1024 * 1024 })); }
+// 截 WebView 里的页面，不用系统的 screencap：新版安卓模拟器（软件渲染）上 screencap 会断言失败，连带系统进程崩溃重启
+let page;
+const screenshot = async (name) => {
+  try { await page?.screenshot({ path: join(out, name), timeout: 15000 }); }
   catch { /* 截图失败不影响测试结论 */ }
 };
 const pull = (name) => {
@@ -39,7 +41,6 @@ adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
 
 const [device] = await _android.devices({ omitDriverInstall: true });
 assert.ok(device, '没有找到模拟器');
-let page;
 try {
   const webview = await device.webView({ pkg: PKG }, { timeout: 60000 });
   page = await webview.page();
@@ -72,7 +73,7 @@ try {
   for (const word of ['浏览器', '拖放', '下载 ZIP', '安装到桌面', '网页']) {
     assert.ok(!layout.text.includes(word), `安卓应用界面里不应出现「${word}」`);
   }
-  screenshot('1-home.png');
+  await screenshot('1-home.png');
 
   // 用 DataTransfer 给文件选择框放入文件，与用户在系统文件选择器里选文件后的效果相同
   const addFile = (name, text) => page.evaluate(([fileName, content]) => {
@@ -96,7 +97,7 @@ try {
   await addFile('第一章.txt', PLAIN);
   await page.getByRole('button', { name: '加密并保存 ZIP' }).click();
   const encryptedName = await savedName();
-  screenshot('2-encrypted.png');
+  await screenshot('2-encrypted.png');
   const encrypted = await JSZip.loadAsync(pull(encryptedName));
   const cipher = await encrypted.file('第一章_enc.txt')?.async('string');
   assert.ok(cipher, `加密结果里没有 第一章_enc.txt：${Object.keys(encrypted.files).join(', ')}`);
@@ -117,7 +118,7 @@ try {
   await addFile('第一章_enc.txt', cipher);
   await page.getByRole('button', { name: '解密并保存 ZIP' }).click();
   const decryptedName = await savedName();
-  screenshot('3-decrypted.png');
+  await screenshot('3-decrypted.png');
   const decrypted = await JSZip.loadAsync(pull(decryptedName));
   assert.equal(await decrypted.file('第一章.txt')?.async('string'), PLAIN, '解密结果与原文不一致');
   console.log(`✓ 解密成功，正文与原文一致：下载/小说加密/${decryptedName}`);
@@ -134,7 +135,7 @@ try {
   assert.equal(listing.length, 3, `「下载/小说加密」里应有 3 个文件，实际：${listing.join(', ')}`);
   console.log('✓ 安卓界面测试通过');
 } catch (error) {
-  screenshot('failure.png');
+  await screenshot('failure.png');
   try { console.log(`---- 页面状态 ----\n${await page?.locator('#status').innerText()}`); } catch { /* 页面可能还没打开 */ }
   console.log('---- logcat ----');
   console.log(adb('logcat', '-d').split('\n').filter((line) => /novelencrypt|chromium|Capacitor|AndroidRuntime/i.test(line)).slice(-60).join('\n'));

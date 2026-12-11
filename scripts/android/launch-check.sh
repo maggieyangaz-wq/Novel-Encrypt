@@ -52,7 +52,8 @@ launch_and_check() {
     # 提示文字在页面里一开始就有（4 秒后才显示出来），所以多等几轮再认定界面没能运行
     [ "$i" -ge 5 ] && grep -q '小说加密没能打开' <<<"$text" && break
   done
-  adb exec-out screencap -p > "$out/screen-api${api}-$label.png" 2>/dev/null || true
+  # 新版安卓模拟器（软件渲染）上 screencap 会断言失败并让系统进程崩溃重启，只在旧版上截图
+  if [ "$api" -lt 33 ]; then adb exec-out screencap -p > "$out/screen-api${api}-$label.png" 2>/dev/null || true; fi
   adb logcat -d > "$out/logcat-api${api}-$label.txt" || true
   system_after="$(adb shell pidof system_server | tr -d '\r' || true)"
   if [ -z "$pid" ] && [ "$system_after" != "$system_before" ] && [ "$attempt" -lt 2 ]; then
