@@ -1,0 +1,75 @@
+apply plugin: 'com.android.application'
+
+import groovy.json.JsonSlurper
+
+// 版本号统一取根目录 package.json。versionCode = MAJOR * 1000000 + MINOR * 1000 + PATCH，
+// 与 scripts/version.mjs 一致，保证新版本总能覆盖安装旧版本。
+// CI 专用的环境变量（本地构建不用设置）：
+//   NE_VERSION       覆盖版本号，只用于生成「下一版本」升级测试包
+//   NE_APP_ID        快照包的应用 ID（与正式版不同，两者可以同时安装）
+//   NE_APP_LABEL     快照包在桌面上显示的名字
+//   NE_VERSION_CODE  快照包的 versionCode（按 CI 运行序号递增）
+//   NE_VERSION_NAME  快照包显示的版本号（例如 2.0.0-snapshot.15）
+def rootPackage = new JsonSlurper().parse(file('../../package.json'))
+def appVersionName = (System.getenv('NE_VERSION') ?: rootPackage.version).toString().trim()
+if (!(appVersionName ==~ /^\d+\.\d+\.\d+$/)) {
+    throw new GradleException("版本号 ${appVersionName} 不符合 MAJOR.MINOR.PATCH 规则")
+}
+def appVersionParts = appVersionName.tokenize('.').collect { it.toInteger() }
+def appVersionCode = appVersionParts[0] * 1000000 + appVersionParts[1] * 1000 + appVersionParts[2]
+def snapshotCode = System.getenv('NE_VERSION_CODE')
+def appId = System.getenv('NE_APP_ID') ?: 'com.novelencrypt.app'
+
+// 正式签名：CI 从仓库 Actions 密钥解出密钥库，通过环境变量传入；没有配置时用调试签名（只能用于测试）
+def releaseKeystore = System.getenv('NE_KEYSTORE_FILE')
+def hasReleaseKeystore = releaseKeystore != null && !releaseKeystore.isEmpty() && file(releaseKeystore).exists()
+
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+
+android {
+    namespace = "com.novelencrypt.app"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId appId
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode snapshotCode ? snapshotCode.toInteger() : appVersionCode
+        versionName System.getenv('NE_VERSION_NAME') ?: appVersionName
+        manifestPlaceholders = [appLabel: System.getenv('NE_APP_LABEL') ?: '小说加密']
+        aaptOptions {
+            // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+            // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            // sw.js、manifest、_headers 只给网页版用：安卓应用的界面已经打包在 APK 里，不需要离线缓存
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!sw.js:!_headers'
+        }
+    }
+    signingConfigs {
+        release {
+            if (hasReleaseKeystore) {
+                storeFile file(releaseKeystore)
+                storePassword System.getenv('NE_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('NE_KEY_ALIAS')
+                keyPassword System.getenv('NE_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig hasReleaseKeystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+}
+
+apply from: 'capacitor.build.gradle'

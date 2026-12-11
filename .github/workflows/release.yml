@@ -1,0 +1,141 @@
+# 自动发版：main 分支每次更新后运行。
+#   - 安卓快照包：每次都构建、测试，并替换仓库里的「最新快照」预发布（tag: snapshot）
+#   - 正式版：package.json 的版本号还没有对应的 v<版本> 标签时，先建草稿 Release，
+#     安卓构建和模拟器测试全部通过后把 APK 上传到草稿，补上 SHA256SUMS 再正式发布（同时创建 v<版本> 标签）。
+#     任一步失败都会删除草稿，不留下半成品。
+#   要发新正式版：在 PR 里运行 node scripts/version.mjs bump patch（或 minor / major）提升版本号，合并即发布。
+# 网页版由 Cloudflare Workers Builds 在 main 更新时自动部署，不在这里。
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: 检查版本
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      publish: ${{ steps.check.outputs.publish }}
+      previous: ${{ steps.check.outputs.previous }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Decide whether to publish
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node scripts/version.mjs get)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # 还没有正式版时接口返回 404
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null)" || latest=""
+          [[ "$latest" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || latest=""
+          latest="${latest#v}"
+          echo "previous=$latest" >> "$GITHUB_OUTPUT"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" >/dev/null 2>&1; then
+            echo "标签 v$version 已存在：这次只更新快照包（要发正式版请先提升版本号）"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif [ -n "$latest" ] && [ "$(node scripts/version.mjs is-newer "$latest")" != true ]; then
+            echo "::error::版本号 $version 不高于最新正式版 $latest"
+            exit 1
+          else
+            echo "将发布 v$version（上一正式版：${latest:-无}）"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create draft release
+        if: steps.check.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          # 清掉之前失败留下的同版本草稿
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" | while read -r id; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          ## 安卓
+          下载下面的 \`NovelEncrypt-${VERSION}-Android.apk\` 安装，需要安卓 11 或更高版本。已安装旧版时直接覆盖安装，不用先卸载。
+
+          ## 网页版 / 电脑
+          打开 Cloudflare 上的网页版，可在浏览器里「安装应用」。网页版会在后台自动更新到这一版。
+
+          NOTES
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft \
+            --target "$GITHUB_SHA" --title "小说加密 v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
+
+  android:
+    name: 安卓构建与测试
+    needs: prepare
+    permissions:
+      contents: write
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
+    with:
+      release: ${{ needs.prepare.outputs.publish == 'true' }}
+      previous-version: ${{ needs.prepare.outputs.previous }}
+      snapshot: prerelease
+
+  publish:
+    name: 发布 v${{ needs.prepare.outputs.version }}
+    needs: [prepare, android]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checksums
+        run: |
+          dir="$RUNNER_TEMP/release"
+          mkdir -p "$dir"
+          gh release download "v${VERSION}" --repo "$GITHUB_REPOSITORY" --pattern "*.apk" --dir "$dir"
+          cd "$dir"
+          file="NovelEncrypt-${VERSION}-Android.apk"
+          [ -f "$file" ] || { echo "::error::缺少发布文件 $file"; exit 1; }
+          sha256sum "$file" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "v${VERSION}" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Publish release
+        run: |
+          gh release edit "v${VERSION}" --repo "$GITHUB_REPOSITORY" --draft=false --latest --tag "v${VERSION}" --target "$GITHUB_SHA"
+          echo "### 已发布 [小说加密 v${VERSION}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/v${VERSION})" >> "$GITHUB_STEP_SUMMARY"
+
+  cleanup:
+    name: 发版失败时删除草稿
+    needs: [prepare, android, publish]
+    if: (failure() || cancelled()) && needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Delete draft release
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" | while read -r id; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+            echo "已删除草稿 Release v$VERSION（$id）"
+          done

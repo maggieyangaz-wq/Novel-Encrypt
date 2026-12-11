@@ -183,8 +183,14 @@ dialog::backdrop { background: #2a182b66; backdrop-filter: blur(5px); }
   .file-count { font-size: 9px; }
 }
 @supports (padding: env(safe-area-inset-bottom)) {
+  /* 刘海屏、安卓应用铺满全屏时，让开状态栏、导航栏和挖孔 */
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
   .page { padding-bottom: max(24px, env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* 脚本没能运行时的提示（index.html）：构建后的样式表由 <link> 直接加载，不依赖脚本；4 秒后才显示，正常打开时看不到 */
+.boot-hint { opacity: 0; margin: 40vh 24px 0; text-align: center; color: #6b5a5f; font: 16px/1.7 system-ui, sans-serif; animation: boot-hint 0s 4s forwards; }
+@keyframes boot-hint { to { opacity: 1; } }

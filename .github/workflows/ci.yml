@@ -1,21 +1,73 @@
+# 拉取请求与 main 提交的检查（不发版、不部署；网页版由 Cloudflare Workers Builds 部署）
+#   web      加密协议与批处理单元测试、构建、浏览器端到端测试
+#   android  只在拉取请求和手动运行时：构建 APK、安卓 11 和最新安卓模拟器测试，
+#            快照 APK 作为本次运行的附件（Artifacts），保留 14 天。main 上的安卓构建和发版见 release.yml
 name: Check application
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   check:
-    runs-on: ubuntu-latest
+    name: 网页版测试与构建
+    # 固定 24.04：ubuntu-latest 换成新镜像后，playwright install --with-deps 曾在别的仓库装不上系统依赖
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: scripts/ci/retry.sh 3 npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
-      - run: npx playwright install --with-deps chromium
+      # 浏览器依赖只来自 Ubuntu 官方源；GitHub 镜像自带的微软软件源偶尔返回 403，会让 apt update 整体失败
+      - name: 去掉用不到的微软软件源
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+      - run: scripts/ci/retry.sh 3 npx playwright install --with-deps chromium
       - run: npm run test:e2e
+
+  version:
+    name: 版本号检查
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      previous: ${{ steps.check.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Compare with latest release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node scripts/version.mjs get)"
+          # 还没有正式版时接口返回 404
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null)" || latest=""
+          [[ "$latest" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || latest=""
+          latest="${latest#v}"
+          echo "previous=$latest" >> "$GITHUB_OUTPUT"
+          if [ -z "$latest" ]; then
+            echo "尚无正式版，合并后将发布 v$version"
+          elif [ "$(node scripts/version.mjs is-newer "$latest")" = true ]; then
+            echo "版本 $latest → $version，合并后将自动发布 v$version"
+          else
+            echo "::notice::版本号 $version 没有高于最新正式版 $latest：合并后只更新快照包，不发正式版。要发正式版请运行 node scripts/version.mjs bump patch"
+          fi
+
+  android:
+    name: 安卓
+    needs: version
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
+    with:
+      previous-version: ${{ needs.version.outputs.previous }}
+      snapshot: none

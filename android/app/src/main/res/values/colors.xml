@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 与网页版 manifest 的 theme_color / background_color 一致 -->
+    <color name="colorPrimary">#9a4e62</color>
+    <color name="colorPrimaryDark">#9a4e62</color>
+    <color name="colorAccent">#9a4e62</color>
+    <color name="appBackground">#fbf8f7</color>
+</resources>
