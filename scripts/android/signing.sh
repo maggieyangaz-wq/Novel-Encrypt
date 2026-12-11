@@ -26,9 +26,12 @@ case "${1:-}" in
     fi
     if [ -n "${ANDROID_SIGNING_PASSWORD:-}" ]; then
       # 方式二：由一个签名密码推出固定的密钥（scripts/android/derive-keystore.py）
-      scripts/ci/retry.sh python3 -m pip install --quiet --disable-pip-version-check --user "cryptography==50.0.1"
+      # 单独的虚拟环境：系统 Python 不允许 pip 直接装包，而且 -I 模式不读用户目录里的包
+      venv="$RUNNER_TEMP/novel-encrypt-signing-venv"
+      python3 -m venv "$venv"
+      scripts/ci/retry.sh 3 "$venv/bin/python" -m pip install --quiet --disable-pip-version-check "cryptography==50.0.1"
       keystore="$RUNNER_TEMP/novel-encrypt-release.p12"
-      store_password="$(python3 -I scripts/android/derive-keystore.py "$keystore")"
+      store_password="$("$venv/bin/python" -I scripts/android/derive-keystore.py "$keystore")"
       echo "::add-mask::$store_password"
       {
         echo "NE_KEYSTORE_FILE=$keystore"
