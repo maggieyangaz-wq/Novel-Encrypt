@@ -185,6 +185,17 @@ jobs:
         if: always()
         run: scripts/android/stop-emulator.sh
 
+      - name: Upload test screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-screenshots-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/android-test-*/*.png
+            ${{ runner.temp }}/android-ui-test/*.png
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Upload release APK to draft release
         if: inputs.release
         env:

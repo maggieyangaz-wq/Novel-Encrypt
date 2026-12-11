@@ -13,6 +13,12 @@ const config: CapacitorConfig = {
     webContentsDebuggingEnabled: process.env.NE_WEBVIEW_DEBUG === '1',
   },
   server: { androidScheme: 'https' },
+  plugins: {
+    // 安卓 15 起应用默认铺满全屏（状态栏、导航栏压在页面上）。新版 WebView 按页面的 viewport-fit=cover 铺满，
+    // 页面用 env(safe-area-inset-*) 让开状态栏和导航栏；旧版 WebView 由 Capacitor 直接给 WebView 留边。
+    // 状态栏和导航栏用深色图标，配浅色页面；系统切到深色模式时也不变
+    SystemBars: { insetsHandling: 'native', initialViewportFitValueHint: 'cover', style: 'LIGHT' },
+  },
 };
 
 export default config;

@@ -50,7 +50,30 @@ try {
   assert.equal(await page.locator('#install').isHidden(), true, '安卓应用里不应显示「安装应用」按钮');
   assert.match(await page.locator('#offline-status').innerText(), /安卓应用/);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '页面出现了横向滚动');
+
+  // 手机布局：单栏排列，标题栏不被状态栏压住，界面里没有网页版、浏览器才有的说法
+  const layout = await page.evaluate(() => {
+    const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+    return {
+      width: innerWidth,
+      insetTop: parseFloat(getComputedStyle(document.body).paddingTop) || 0,
+      topbarTop: rect('.topbar').top + scrollY,
+      toolBottom: rect('.tool-panel').bottom,
+      sideTop: rect('.side-panel').top,
+      text: document.body.innerText,
+    };
+  });
+  const sdk = Number(adb('shell', 'getprop', 'ro.build.version.sdk').trim());
+  console.log(`页面宽 ${layout.width}px，顶部让开 ${layout.insetTop}px（API ${sdk}）`);
+  assert.ok(layout.width <= 600, `页面宽度 ${layout.width}px，不是手机布局`);
+  assert.ok(layout.sideTop >= layout.toolBottom - 1, '手机上侧栏应排在加密面板下面');
+  // 安卓 15 起应用铺满全屏，页面要自己让开状态栏
+  if (sdk >= 35) assert.ok(layout.insetTop >= 16 && layout.topbarTop >= layout.insetTop, `标题栏没有让开状态栏（让开 ${layout.insetTop}px）`);
+  for (const word of ['浏览器', '拖放', '下载 ZIP', '安装到桌面', '网页']) {
+    assert.ok(!layout.text.includes(word), `安卓应用界面里不应出现「${word}」`);
+  }
   screenshot('1-home.png');
+  await page.screenshot({ path: join(out, '1-home-full.png'), fullPage: true }).catch(() => {});
 
   // 用 DataTransfer 给文件选择框放入文件，与用户在系统文件选择器里选文件后的效果相同
   const addFile = (name, text) => page.evaluate(([fileName, content]) => {
@@ -72,7 +95,7 @@ try {
   // 加密
   await page.locator('#password').fill(PASSWORD);
   await addFile('第一章.txt', PLAIN);
-  await page.getByRole('button', { name: '加密并下载 ZIP' }).click();
+  await page.getByRole('button', { name: '加密并保存 ZIP' }).click();
   const encryptedName = await savedName();
   screenshot('2-encrypted.png');
   const encrypted = await JSZip.loadAsync(pull(encryptedName));
@@ -93,7 +116,7 @@ try {
   await page.getByRole('button', { name: '解密小说', exact: true }).click();
   await page.locator('#password').fill(PASSWORD);
   await addFile('第一章_enc.txt', cipher);
-  await page.getByRole('button', { name: '解密并下载 ZIP' }).click();
+  await page.getByRole('button', { name: '解密并保存 ZIP' }).click();
   const decryptedName = await savedName();
   screenshot('3-decrypted.png');
   const decrypted = await JSZip.loadAsync(pull(decryptedName));
@@ -103,7 +126,7 @@ try {
   // 密码错误时给出提示，不保存文件
   await page.locator('#password').fill('wrong password');
   await addFile('第一章_enc.txt', cipher);
-  await page.getByRole('button', { name: '解密并下载 ZIP' }).click();
+  await page.getByRole('button', { name: '解密并保存 ZIP' }).click();
   await page.waitForFunction(() => /失败/.test(document.querySelector('#status')?.textContent ?? ''), null, { timeout: 60000 });
   console.log(`✓ 密码错误时提示：${await page.locator('#status').innerText()}`);
 

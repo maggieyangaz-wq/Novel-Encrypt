@@ -183,6 +183,8 @@ dialog::backdrop { background: #2a182b66; backdrop-filter: blur(5px); }
   .file-count { font-size: 9px; }
 }
 @supports (padding: env(safe-area-inset-bottom)) {
+  /* 刘海屏、安卓应用铺满全屏时，让开状态栏、导航栏和挖孔 */
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
   .page { padding-bottom: max(24px, env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) {

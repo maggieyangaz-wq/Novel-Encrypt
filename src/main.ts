@@ -116,9 +116,18 @@ let resultUrl: string | undefined;
 let resultBlob: Blob | undefined;
 const native = isNativeApp();
 if (native) {
+  // 安卓应用：去掉网页版、浏览器才有的说法（拖放、下载、安装到桌面、联网更新）
   document.documentElement.classList.add('native-app');
   download.lastChild!.textContent = '再次保存 ZIP';
+  $('#dropzone strong').innerHTML = '<span>点这里选择 TXT 文件</span>';
+  const offlineFeature = $('.feature-row:last-of-type div');
+  offlineFeature.innerHTML = '<strong>全程离线</strong><span>不联网，也不申请任何权限</span>';
+  const help = document.querySelectorAll<HTMLParagraphElement>('.help-content p');
+  help[0].innerHTML = '<strong>如何使用？</strong>选择加密或解密，输入同一个密码，添加一个或多个 TXT 文件。完成后 ZIP 自动存到手机的「下载/小说加密」文件夹，解压即可获得结果，原始文件不会被修改。';
+  help[2].innerHTML = '<strong>处理失败怎么办？</strong>在文件列表查看具体原因。部分失败时仍会保存成功的文件；修正密码或文件后可重新处理。取消会丢弃本批次结果。';
+  help[3].innerHTML = '<strong>离线和隐私</strong>应用全程不联网。文件、密码与结果都不会留在应用里，处理完的 ZIP 只存在「下载/小说加密」文件夹。';
 }
+const actionVerb = native ? '保存' : '下载';
 
 function notifyWork(): void { window.dispatchEvent(new Event('workchange')); }
 function formatSize(bytes: number): string {
@@ -179,7 +188,7 @@ function setMode(next: Mode, changeUrl = true): void {
   $('#password-hint').textContent = encrypt ? '请妥善保管密码，忘记后无法找回。' : '请使用原始密码，大小写和空格需要保持一致。';
   $('#file-label').textContent = encrypt ? '添加小说文件' : '添加加密文件';
   $('#drop-hint').textContent = encrypt ? 'TXT 文本 · 支持 UTF-8、UTF-16 和 GBK 编码' : '加密后的 TXT 文件 · 兼容新旧格式';
-  $('#process-label').textContent = encrypt ? '加密并下载 ZIP' : '解密并下载 ZIP';
+  $('#process-label').textContent = `${encrypt ? '加密' : '解密'}并${actionVerb} ZIP`;
   document.title = `${encrypt ? '小说加密' : '小说解密'} · 私密文本工具`;
   if (changeUrl) {
     const url = new URL('./', location.href);
