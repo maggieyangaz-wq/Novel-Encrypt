@@ -126,7 +126,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/apk-previous"
           gh release download "v${PREVIOUS}" --repo "$GITHUB_REPOSITORY" --pattern "*-Android.apk" --dir "$RUNNER_TEMP/apk-previous" \
-            || echo "::warning::没能下载上一正式版 v${PREVIOUS} 的 APK"
+            || { if [ "${{ inputs.release }}" = true ]; then echo "::error::没能下载上一正式版 v${PREVIOUS} 的 APK，无法确认签名一致，停止发版"; exit 1; fi
+                 echo "::warning::没能下载上一正式版 v${PREVIOUS} 的 APK"; }
 
       - name: Check signing certificate
         run: |

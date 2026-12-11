@@ -56,7 +56,20 @@ launch_and_check() {
   local label="$1" text="" pid=""
   adb logcat -c || true
   adb shell am force-stop "$pkg" || true
-  adb shell am start -W -n "$pkg/.MainActivity" | tr -d '\r'
+  # 新版系统装完后软件包信息偶尔要过几秒才可查到（会报 Activity does not exist），稍等重试
+  local started="" try
+  for try in $(seq 1 10); do
+    started="$(adb shell am start -W -n "$pkg/.MainActivity" 2>&1 | tr -d '\r' || true)"
+    echo "$started"
+    grep -q '^Error' <<<"$started" || break
+    sleep 3
+  done
+  if grep -q '^Error' <<<"$started"; then
+    echo "::error::启动 $label 失败（API $api）"
+    adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$pkg" | tr -d '\r' || true
+    adb shell dumpsys package "$pkg" | tr -d '\r' | grep -A6 -E 'Activity Resolver|versionName|pkgFlags|enabled' | head -40 || true
+    exit 1
+  fi
   for i in $(seq 1 20); do
     sleep 3
     pid="$(adb shell pidof "$pkg" | tr -d '\r' || true)"
