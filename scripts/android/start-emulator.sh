@@ -88,10 +88,21 @@ if adb shell cmd overlay list 2>/dev/null | grep -q 'com.android.internal.system
   "$(dirname "$0")/wait-ready.sh" 300 || fail "模拟器 $name 系统服务一直没有就绪"
 fi
 # 关闭动画、保持亮屏、解锁，不弹系统应用的无响应对话框
-adb shell settings put global window_animation_scale 0
-adb shell settings put global transition_animation_scale 0
-adb shell settings put global animator_duration_scale 0
-adb shell svc power stayon true
+setup_device() {
+  adb shell settings put global window_animation_scale 0 \
+    && adb shell settings put global transition_animation_scale 0 \
+    && adb shell settings put global animator_duration_scale 0 \
+    && adb shell svc power stayon true
+}
+# 新版系统镜像就绪之后系统服务偶尔还会再重启一次（「Can't find service: settings」），
+# 这时等系统恢复再设置，最多试 3 次
+for attempt in 1 2 3; do
+  if setup_device; then break; fi
+  [ "$attempt" -lt 3 ] || fail "模拟器 $name 系统设置三次都没写进去"
+  echo "::warning::模拟器 $name 系统服务暂时不可用，等恢复后重新设置（第 $attempt 次）"
+  sleep 5
+  "$(dirname "$0")/wait-ready.sh" 300 || fail "模拟器 $name 系统服务一直没有就绪"
+done
 adb shell settings put global hide_error_dialogs 1 || true
 adb shell settings put secure anr_show_background 0 || true
 adb shell input keyevent 82 || true
