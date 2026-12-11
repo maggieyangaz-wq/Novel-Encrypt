@@ -3,6 +3,7 @@ import { processBatch } from './batch.ts';
 import type { FileResult, Mode } from './batch.ts';
 import { icon } from './icons.ts';
 import { setupPwa } from './pwa.ts';
+import { isNativeApp, saveToDownloads } from './native.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 $('#app').innerHTML = `
@@ -111,6 +112,13 @@ let results = new Map<number, FileResult>();
 let busy = false;
 let controller: AbortController | undefined;
 let resultUrl: string | undefined;
+// 安卓应用里保留结果本身，供「再次保存」使用；网页版用 resultUrl 下载
+let resultBlob: Blob | undefined;
+const native = isNativeApp();
+if (native) {
+  document.documentElement.classList.add('native-app');
+  download.lastChild!.textContent = '再次保存 ZIP';
+}
 
 function notifyWork(): void { window.dispatchEvent(new Event('workchange')); }
 function formatSize(bytes: number): string {
@@ -124,6 +132,7 @@ function status(message: string, kind: 'info' | 'success' | 'error' = 'info'): v
 function releaseResult(): void {
   if (resultUrl) URL.revokeObjectURL(resultUrl);
   resultUrl = undefined;
+  resultBlob = undefined;
   download.hidden = true;
   download.removeAttribute('href');
   $('#progress-area').hidden = true;
@@ -217,6 +226,22 @@ $('#cancel').addEventListener('click', () => { controller?.abort(); status('正�
 password.addEventListener('input', notifyWork);
 window.addEventListener('beforeunload', (event) => { if (busy) { event.preventDefault(); event.returnValue = ''; } });
 
+// 安卓应用：保存到「下载/小说加密」。失败时保留结果，可以点「再次保存 ZIP」重试
+async function saveNative(summary = '', kind: 'success' | 'error' = 'success'): Promise<void> {
+  if (!resultBlob) return;
+  try {
+    const where = await saveToDownloads(resultBlob, download.download);
+    status(`${summary}已保存到 ${where}`, kind);
+  } catch {
+    status(`${summary}保存到「下载」文件夹失败，请检查手机存储空间后点「再次保存 ZIP」。`, 'error');
+  }
+}
+download.addEventListener('click', (event) => {
+  if (!native) return;
+  event.preventDefault();
+  if (!busy) void saveNative();
+});
+
 $('#process-form').addEventListener('submit', (event) => {
   event.preventDefault();
   void run();
@@ -244,12 +269,20 @@ async function run(): Promise<void> {
     });
     if (!result.blob) { status('所有文件均处理失败，请查看文件列表中的原因。', 'error'); return; }
     resultUrl = URL.createObjectURL(result.blob);
+    resultBlob = result.blob;
     download.href = resultUrl;
     download.download = mode === 'encrypt' ? '加密小说包.zip' : '解密小说包.zip';
     download.hidden = false;
-    download.click();
-    status(`已完成 ${result.succeeded} 个文件${result.failed ? `，${result.failed} 个失败，请查看列表` : ''}。ZIP 已准备好；若下载未开始，请点击下方按钮。`, result.failed ? 'error' : 'success');
+    const summary = `已完成 ${result.succeeded} 个文件${result.failed ? `，${result.failed} 个失败，请查看列表` : ''}。`;
+    const kind = result.failed ? 'error' : 'success';
     $('#progress-text').textContent = '处理完成';
+    if (native) {
+      status(`${summary}正在保存到「下载」文件夹…`, kind);
+      await saveNative(summary, kind);
+    } else {
+      download.click();
+      status(`${summary}ZIP 已准备好；若下载未开始，请点击下方按钮。`, kind);
+    }
   } catch (error) {
     if (controller.signal.aborted) {
       results.clear();
@@ -265,4 +298,4 @@ async function run(): Promise<void> {
   }
 }
 setMode(mode, false);
-setupPwa(() => busy || files.length > 0 || Boolean(password.value) || Boolean(resultUrl));
+setupPwa(() => busy || files.length > 0 || Boolean(password.value) || Boolean(resultUrl), native);

@@ -1,6 +1,6 @@
 # 小说加密
 
-一个可安装到桌面的小说批量加密 / 解密应用。文件、密码和结果仅在浏览器内存中处理，不上传，不写入站点存储。
+一个可安装到桌面、也有安卓应用的小说批量加密 / 解密应用。文件、密码和结果仅在浏览器内存中处理，不上传，不写入站点存储。
 
 采用 **TypeScript + CSS + Vite**，无前端框架、无服务端。JSZip 与旧格式兼容依赖均随应用打包，无运行时 CDN。
 
@@ -16,6 +16,7 @@
 
 ## 安装与离线
 
+- **安卓应用（安卓 11 及以上）**：在 [Releases](../../releases/latest) 下载 `NovelEncrypt-<版本>-Android.apk` 安装；新版本直接覆盖安装。结果 ZIP 保存在手机的「下载/小说加密」文件夹。应用不申请联网和存储权限，全程离线。
 - **电脑 Chrome / Edge、Android Chrome**：点击「安装应用」或浏览器安装入口。
 - **iPhone / iPad**：Safari → 分享 → 添加到主屏幕。
 - **Mac Safari**：支持的系统版本可从文件菜单添加到程序坞。
@@ -38,9 +39,25 @@ Cloudflare 通过 GitHub 集成（Workers Builds）读取本仓库：合并到 `
 | 部署命令 | `npx wrangler deploy`（不要带 `--assets=.`） |
 | Node.js | 24 |
 
-Worker 名称为 `novel-encrypt`，需与 `wrangler.jsonc` 的 `name` 一致。本仓库不包含 Cloudflare 账号凭据，仓库可以保持私有。
+Worker 名称为 `novel-encrypt`，需与 `wrangler.jsonc` 的 `name` 一致。本仓库不包含 Cloudflare 账号凭据和安卓签名密钥，可以公开。
 
 配置依据：[Cloudflare 静态资源](https://developers.cloudflare.com/workers/static-assets/)、[Vite 构建](https://vite.dev/guide/build)、[PWA 安装要求](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)。
+
+## 安卓应用与自动发版
+
+安卓应用用 [Capacitor](https://capacitorjs.com/) 把 `npm run build` 生成的 `dist/` 打包进 APK，界面和加解密代码与网页版完全相同。网页的下载链接在安卓 WebView 里不能用，所以结果由应用内的小插件（`android/app/src/main/java/com/novelencrypt/app/SaveFilePlugin.java`）通过系统媒体库存进「下载/小说加密」，不需要存储权限。
+
+全部构建和测试都在 GitHub Actions 上运行：
+
+| 时机 | 做什么 |
+| --- | --- |
+| 拉取请求 | 网页版测试；构建 APK，在安卓 11 和最新安卓模拟器上测试安装、覆盖升级、加密解密并保存；快照 APK 作为这次运行的附件（Artifacts，保留 14 天） |
+| 合并到 `main` | 同样构建和测试，然后替换 [最新快照](../../releases/tag/snapshot) 预发布里的快照 APK |
+| 合并到 `main`，且 `package.json` 版本号是新的 | 再发布正式版 `v<版本>`：APK + SHA256SUMS |
+
+- **快照包**桌面名「小说加密快照」，应用 ID 与正式版不同，两者可以同时安装；新快照能覆盖旧快照。
+- **发新正式版**：在 PR 里运行 `node scripts/version.mjs bump patch`（或 `minor` / `major`），合并后自动发布。版本号没变时合并只更新快照包。
+- **签名**：在仓库 Settings → Secrets and variables → Actions 里添加 `ANDROID_KEYSTORE_BASE64`（密钥库文件的 base64）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`，密钥密码与密钥库密码不同时再加 `ANDROID_KEY_PASSWORD`。正式发版缺少这些会直接失败；其他构建退回调试签名，只能测试用。之后的正式版必须一直用同一个密钥，发版流程会检查证书与上一正式版一致，否则手机上无法覆盖升级。
 
 ## 本地开发
 
@@ -59,7 +76,7 @@ npm run test:e2e     # 桌面和移动视口的浏览器测试
 npm run preview     # 验证正式构建与离线功能
 ```
 
-`npm run deploy` 可通过已登录的 Wrangler 部署到 Cloudflare Workers。GitHub Actions 只在 PR 和 main 提交上执行测试及构建，不负责部署。
+`npm run deploy` 可通过已登录的 Wrangler 部署到 Cloudflare Workers。GitHub Actions 不部署网页版，只负责测试和安卓发版（见上一节）。`npm run android:sync` 构建网页并同步到 `android/`（需要 Node.js 24），之后可用 Android Studio 打开 `android/` 目录调试。
 
 ## 代码结构
 
@@ -72,5 +89,8 @@ npm run preview     # 验证正式构建与离线功能
 | `public/manifest.webmanifest`、`public/icons/` | 应用名称、快捷入口和多尺寸图标 |
 | `design/`、`scripts/generate-icons.mjs` | 图标源图、提示词与导出脚本 |
 | `tests/` | 独立加密兼容测试与真实浏览器测试 |
+| `src/native.ts`、`android/`、`capacitor.config.ts` | 安卓应用：保存到「下载」、安卓工程与 Capacitor 配置 |
+| `scripts/android/`、`.github/workflows/` | 模拟器测试、签名检查、CI 与自动发版 |
+| `scripts/version.mjs` | 版本号（安卓 versionCode 由它计算） |
 
 Service Worker 仅缓存构建出的应用资源。密码强度由使用者选择；大量文本和 ZIP 在内存中处理，设备内存不足时请减少单批文件数量。
