@@ -48,12 +48,13 @@ done
 export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
 mkdir -p "$ANDROID_AVD_HOME"
 echo no | "$avdmanager" create avd --force -n "$name" -k "$image" -p "$ANDROID_AVD_HOME/${name}.avd" || fail "创建 AVD 失败"
-# 常见手机屏幕尺寸，便于截图检查
+# 常见手机屏幕尺寸，便于截图检查；数据分区加到 6 GB（新版系统镜像默认的分区装完系统后放不下 APK）
 cat >> "$ANDROID_AVD_HOME/${name}.avd/config.ini" <<'CONFIG'
 hw.lcd.width=1080
 hw.lcd.height=2400
 hw.lcd.density=420
 hw.keyboard=yes
+disk.dataPartition.size=6G
 CONFIG
 
 export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
@@ -61,7 +62,7 @@ emulator -accel-check || true
 boot() {
   echo "→ 启动模拟器 $name $*"
   nohup emulator -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot \
-    -gpu swiftshader_indirect -camera-back none -camera-front none -memory 4096 "$@" \
+    -gpu swiftshader_indirect -camera-back none -camera-front none -memory 4096 -partition-size 6144 "$@" \
     >"$log" 2>&1 &
   local emulator_pid=$!
   local deadline=$((SECONDS + 600))
@@ -89,6 +90,7 @@ adb shell input keyevent 82 || true
 release="$(adb shell getprop ro.build.version.release | tr -d '\r')"
 sdk="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
 webview="$(adb shell dumpsys webviewupdate | sed -n 's/.*Current WebView package (name, version): //p' | tr -d '\r')"
-echo "✓ 模拟器已启动：安卓 ${release}（API ${sdk}），WebView ${webview}"
+free="$(adb shell df -h /data | tail -1 | awk '{print $4}' | tr -d '\r')"
+echo "✓ 模拟器已启动：安卓 ${release}（API ${sdk}），WebView ${webview}，可用空间 ${free}"
 [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "- 模拟器：安卓 ${release}（API ${sdk}），WebView ${webview}" >> "$GITHUB_STEP_SUMMARY"
 exit 0
