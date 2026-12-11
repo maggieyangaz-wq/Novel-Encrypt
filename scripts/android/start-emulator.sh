@@ -79,6 +79,21 @@ if ! boot; then
   "$(dirname "$0")/stop-emulator.sh"
   boot -wipe-data || fail "模拟器 $name 两次都没启动起来"
 fi
+# boot_completed 之后系统服务有时还会重启一次（新版系统镜像上见过「Can't find service: package」），
+# 等软件包服务和 WebView 都能连续两次查到再往下走
+ready=0
+deadline=$((SECONDS + 300))
+while [ $ready -lt 2 ]; do
+  if [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] \
+    && timeout 20 adb shell pm path android 2>/dev/null | grep -q '^package:' \
+    && timeout 20 adb shell dumpsys webviewupdate 2>/dev/null | grep -q 'Current WebView package (name, version): (.*[0-9]'; then
+    ready=$((ready + 1))
+  else
+    ready=0
+  fi
+  [ $SECONDS -gt $deadline ] && fail "模拟器 $name 系统服务一直没有就绪"
+  sleep 10
+done
 # 关闭动画、保持亮屏、解锁，不弹系统应用的无响应对话框
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
