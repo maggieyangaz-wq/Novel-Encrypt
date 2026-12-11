@@ -51,7 +51,7 @@ Worker 名称为 `novel-encrypt`，需与 `wrangler.jsonc` 的 `name` 一致。�
 
 | 时机 | 做什么 |
 | --- | --- |
-| 拉取请求 | 网页版测试；构建 APK，在安卓 11 和最新安卓模拟器上测试安装、覆盖升级、加密解密并保存；快照 APK 作为这次运行的附件（Artifacts，保留 14 天） |
+| 拉取请求 | 网页版测试；构建 APK，在安卓 11 和最新安卓模拟器上测试安装、覆盖升级、加密解密并保存；快照 APK 只构建测试，不保存（不占 Actions 存储） |
 | 合并到 `main` | 同样构建和测试，然后替换 [最新快照](../../releases/tag/snapshot) 预发布里的快照 APK |
 | 合并到 `main`，且 `package.json` 版本号是新的 | 再发布正式版 `v<版本>`：APK + SHA256SUMS |
 

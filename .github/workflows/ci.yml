@@ -70,4 +70,4 @@ jobs:
     secrets: inherit
     with:
       previous-version: ${{ needs.version.outputs.previous }}
-      snapshot: artifact
+      snapshot: none

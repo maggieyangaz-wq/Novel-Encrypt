@@ -25,9 +25,9 @@ on:
         type: string
         default: ''
       snapshot:
-        description: 快照包放哪里：artifact（本次运行的附件，保留 14 天）或 prerelease（替换仓库里的「最新快照」预发布）
+        description: 快照包放哪里：none（只构建测试，不保存，不占 Actions 存储）或 prerelease（替换仓库里的「最新快照」预发布）
         type: string
-        default: artifact
+        default: none
 
 # 不在这里声明 permissions：沿用调用方给的权限（ci.yml 只读；release.yml 给 contents write 用来上传 APK）
 env:
@@ -195,17 +195,6 @@ jobs:
         if: always()
         run: scripts/android/stop-emulator.sh
 
-      - name: Upload test screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-screenshots-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/android-test-*/*.png
-            ${{ runner.temp }}/android-ui-test/*.png
-          retention-days: 7
-          if-no-files-found: ignore
-
       # 截图以文本打进日志（折叠起来），没法下载附件时也能从日志里还原查看
       - name: Print small test screenshots to the log
         if: always()
@@ -224,15 +213,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "v${VERSION}" "$RUNNER_TEMP/apk/NovelEncrypt-${VERSION}-Android.apk" --repo "$GITHUB_REPOSITORY" --clobber
-
-      - name: Upload snapshot APK (this run)
-        if: inputs.snapshot == 'artifact'
-        uses: actions/upload-artifact@v4
-        with:
-          name: NovelEncrypt-${{ env.SNAPSHOT_NAME }}-Android
-          path: ${{ runner.temp }}/snapshot/*.apk
-          retention-days: 14
-          if-no-files-found: error
 
       - name: Replace the snapshot pre-release
         if: inputs.snapshot == 'prerelease'
