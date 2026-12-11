@@ -209,6 +209,7 @@ jobs:
       # 截图缩小后以文本打进日志（折叠起来），没法下载附件时也能从日志里还原查看
       - name: Print small test screenshots to the log
         if: always()
+        continue-on-error: true
         run: |
           shopt -s nullglob
           for f in "$RUNNER_TEMP"/android-test-*/*.png "$RUNNER_TEMP"/android-ui-test/*.png; do
