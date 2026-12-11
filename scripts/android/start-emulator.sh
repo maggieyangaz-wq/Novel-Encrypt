@@ -80,6 +80,13 @@ if ! boot; then
   boot -wipe-data || fail "模拟器 $name 两次都没启动起来"
 fi
 "$(dirname "$0")/wait-ready.sh" 300 || fail "模拟器 $name 系统服务一直没有就绪"
+# 新版系统镜像在 swiftshader 软件渲染下，手势导航条的区域取色会让 surfaceflinger 崩溃（Gralloc5Mapper::lock），
+# 连带系统服务重启。改成三键导航就不再取色；这只是模拟器的图形问题，真机不受影响
+if adb shell cmd overlay list 2>/dev/null | grep -q 'com.android.internal.systemui.navbar.threebutton'; then
+  adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton || true
+  sleep 5
+  "$(dirname "$0")/wait-ready.sh" 300 || fail "模拟器 $name 系统服务一直没有就绪"
+fi
 # 关闭动画、保持亮屏、解锁，不弹系统应用的无响应对话框
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
