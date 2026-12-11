@@ -57,7 +57,7 @@ Worker 名称为 `novel-encrypt`，需与 `wrangler.jsonc` 的 `name` 一致。�
 
 - **快照包**桌面名「小说加密快照」，应用 ID 与正式版不同，两者可以同时安装；新快照能覆盖旧快照。
 - **发新正式版**：在 PR 里运行 `node scripts/version.mjs bump patch`（或 `minor` / `major`），合并后自动发布。版本号没变时合并只更新快照包。
-- **签名**：在仓库 Settings → Secrets and variables → Actions 里添加 `ANDROID_KEYSTORE_BASE64`（密钥库文件的 base64）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`，密钥密码与密钥库密码不同时再加 `ANDROID_KEY_PASSWORD`。正式发版缺少这些会直接失败；其他构建退回调试签名，只能测试用。之后的正式版必须一直用同一个密钥，发版流程会检查证书与上一正式版一致，否则手机上无法覆盖升级。
+- **签名**：在仓库 Settings → Secrets and variables → Actions 里添加 `ANDROID_SIGNING_PASSWORD`（32 位以上的随机密码），发版流程由它推出固定的签名密钥（`scripts/android/derive-keystore.py`），密码不进仓库、不打印到日志。也可以改用现成的密钥库：添加 `ANDROID_KEYSTORE_BASE64`（密钥库文件的 base64）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`，密钥密码不同时再加 `ANDROID_KEY_PASSWORD`，两种都配了时用密钥库。正式发版缺签名会直接失败；其他构建退回调试签名，只能测试用。第一次正式发版后，签名密码或密钥库都不能再换，发版流程会检查证书与上一正式版一致，否则手机上无法覆盖升级。
 
 ## 本地开发
 

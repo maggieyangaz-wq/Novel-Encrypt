@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 安卓签名的准备与检查（GitHub Actions 用）。
 #   signing.sh setup <release:true|false>
-#       从仓库 Actions 密钥解出签名密钥库，供 Gradle 使用。密钥只写进运行器的临时目录，任务结束即删除，
+#       从仓库 Actions 密钥准备签名密钥库，供 Gradle 使用：有 ANDROID_KEYSTORE_BASE64 等就用现成的密钥库，
+#       否则有 ANDROID_SIGNING_PASSWORD 就由它推出固定的密钥。密钥只写进运行器的临时目录，任务结束即删除，
 #       不打印、不进构建产物。没有配置密钥时：正式发版直接失败；其他构建用调试签名（只能测试用）。
 #   signing.sh verify <apk> [上一正式版.apk]
 #       APK 只能有一个签名证书；有上一正式版时，证书必须与它一致，否则手机上无法覆盖升级。
@@ -9,25 +10,42 @@ set -euo pipefail
 case "${1:-}" in
   setup)
     release="${2:-false}"
-    if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ]; then
-      if [ "$release" = true ]; then
-        echo "::error::发版需要安卓签名密钥：请在仓库 Settings → Secrets and variables → Actions 里添加 ANDROID_KEYSTORE_BASE64、ANDROID_KEYSTORE_PASSWORD、ANDROID_KEY_ALIAS（密钥密码与密钥库密码不同时再加 ANDROID_KEY_PASSWORD），然后重新运行"
-        exit 1
-      fi
-      echo "::warning::没有配置安卓签名密钥，本次用调试签名（这样的 APK 只能测试用，不能覆盖安装正式版）"
-      echo "SIGNED=false" >> "$GITHUB_ENV"
+    if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ] && [ -n "${ANDROID_KEY_ALIAS:-}" ]; then
+      # 方式一：现成的密钥库文件
+      keystore="$RUNNER_TEMP/novel-encrypt-release.keystore"
+      printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode --ignore-garbage > "$keystore"
+      {
+        echo "NE_KEYSTORE_FILE=$keystore"
+        echo "NE_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+        echo "NE_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+        echo "NE_KEY_PASSWORD=${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+        echo "SIGNED=true"
+      } >> "$GITHUB_ENV"
+      echo "✓ 已配置正式签名（密钥库文件）"
       exit 0
     fi
-    keystore="$RUNNER_TEMP/novel-encrypt-release.keystore"
-    printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode --ignore-garbage > "$keystore"
-    {
-      echo "NE_KEYSTORE_FILE=$keystore"
-      echo "NE_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
-      echo "NE_KEY_ALIAS=$ANDROID_KEY_ALIAS"
-      echo "NE_KEY_PASSWORD=${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
-      echo "SIGNED=true"
-    } >> "$GITHUB_ENV"
-    echo "✓ 已配置正式签名"
+    if [ -n "${ANDROID_SIGNING_PASSWORD:-}" ]; then
+      # 方式二：由一个签名密码推出固定的密钥（scripts/android/derive-keystore.py）
+      scripts/ci/retry.sh python3 -m pip install --quiet --disable-pip-version-check --user "cryptography==50.0.1"
+      keystore="$RUNNER_TEMP/novel-encrypt-release.p12"
+      store_password="$(python3 -I scripts/android/derive-keystore.py "$keystore")"
+      echo "::add-mask::$store_password"
+      {
+        echo "NE_KEYSTORE_FILE=$keystore"
+        echo "NE_KEYSTORE_PASSWORD=$store_password"
+        echo "NE_KEY_ALIAS=release"
+        echo "NE_KEY_PASSWORD=$store_password"
+        echo "SIGNED=true"
+      } >> "$GITHUB_ENV"
+      echo "✓ 已配置正式签名（由签名密码推出）"
+      exit 0
+    fi
+    if [ "$release" = true ]; then
+      echo "::error::发版需要安卓签名：请在仓库 Settings → Secrets and variables → Actions 里添加 ANDROID_SIGNING_PASSWORD（32 位以上的随机密码），或者添加现成密钥库用的 ANDROID_KEYSTORE_BASE64、ANDROID_KEYSTORE_PASSWORD、ANDROID_KEY_ALIAS，然后重新运行"
+      exit 1
+    fi
+    echo "::warning::没有配置安卓签名，本次用调试签名（这样的 APK 只能测试用，不能覆盖安装正式版）"
+    echo "SIGNED=false" >> "$GITHUB_ENV"
     ;;
   verify)
     apk="$2"
@@ -46,7 +64,7 @@ case "${1:-}" in
     if [ -n "$previous" ] && [ -f "$previous" ]; then
       expected="$(digest "$previous")"
       if [ "$actual" != "$expected" ]; then
-        echo "::error::签名证书与上一正式版（$expected）不一致，手机上将无法覆盖升级。请检查仓库里的 ANDROID_KEYSTORE_BASE64 是否换成了别的密钥"
+        echo "::error::签名证书与上一正式版（$expected）不一致，手机上将无法覆盖升级。请检查仓库里的签名密钥（ANDROID_SIGNING_PASSWORD 或 ANDROID_KEYSTORE_BASE64）是否换过"
         exit 1
       fi
       echo "✓ 签名证书与上一正式版一致"
