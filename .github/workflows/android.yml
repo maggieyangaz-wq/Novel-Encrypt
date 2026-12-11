@@ -167,7 +167,17 @@ jobs:
             --require-ui
 
       - name: Newest Android - encrypt, decrypt and save to Downloads
-        run: node scripts/android/ui-test.mjs "$RUNNER_TEMP/android-ui-test"
+        # 安卓 17 模拟器（软件渲染）偶尔整个系统进程崩溃重启，与应用无关。
+        # 只有系统进程确实重启过才重测一次；应用自己的问题照样直接失败。
+        run: |
+          before="$(adb shell pidof system_server 2>/dev/null | tr -d '\r' || true)"
+          if node scripts/android/ui-test.mjs "$RUNNER_TEMP/android-ui-test"; then exit 0; fi
+          sleep 5
+          after="$(timeout 20 adb shell pidof system_server 2>/dev/null | tr -d '\r' || true)"
+          if [ -n "$before" ] && [ "$before" = "$after" ]; then exit 1; fi
+          echo "::warning::界面测试途中模拟器系统进程重启（$before → ${after:-无}），等系统恢复后重测一次"
+          scripts/android/wait-ready.sh 300 || { echo "::error::模拟器系统一直没有恢复"; exit 1; }
+          node scripts/android/ui-test.mjs "$RUNNER_TEMP/android-ui-test"
 
       - name: Newest Android - snapshot installs beside the official app
         run: |
